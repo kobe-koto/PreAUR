@@ -142,6 +142,46 @@ describe('runPackageVersionCheck', () => {
         expect(envPairsToRecord(plan.env).SRCDEST).toBe(path.join(baseDir, 'work', 'demo', 'srcdest'));
     });
 
+    test('generates .SRCINFO lazily from the current PKGBUILD and preserves it on generation failure', async () => {
+        const baseDir = await makeBaseDir();
+        const store = new VersionStore(baseDir);
+        await store.load();
+        const pkgDir = path.join(baseDir, 'demo');
+        await fs.mkdir(pkgDir);
+        const pkgbuildPath = path.join(pkgDir, 'PKGBUILD');
+        await fs.writeFile(pkgbuildPath, 'pkgver=1');
+        const deps = makeDeps({ pkgver: '1', pkgrel: 1 });
+        deps.preparePackageDiff = async () => ({ path: pkgDir, git: {} as any });
+        let calls = 0;
+        let fail = false;
+        let receivedEnv: EnvPairs | undefined;
+        deps.generateSrcInfo = async (inputPath, env) => {
+            calls++;
+            receivedEnv = env;
+            expect(inputPath).toBe(pkgbuildPath);
+            if (fail) throw new Error('makepkg failed');
+            return `pkgbase = demo\n\t${await fs.readFile(inputPath, 'utf8')}\n`;
+        };
+
+        const result = await runPackageVersionCheck([
+            { pkgname: 'demo', maintainer: 'preaur-owner', push: true },
+        ], store, { baseDir, deps });
+        const plan = result.buildPlans[0]!;
+        expect(calls).toBe(0);
+        await expect(fs.stat(path.join(pkgDir, '.SRCINFO'))).rejects.toThrow();
+
+        await fs.writeFile(pkgbuildPath, 'pkgver=2');
+        await plan.writeSrcInfo();
+        expect(receivedEnv).toEqual(plan.env);
+        expect(calls).toBe(1);
+        const expected = 'pkgbase = demo\n\tpkgver=2\n';
+        expect(await fs.readFile(path.join(pkgDir, '.SRCINFO'), 'utf8')).toBe(expected);
+
+        fail = true;
+        await expect(plan.writeSrcInfo()).rejects.toThrow('makepkg failed');
+        expect(await fs.readFile(path.join(pkgDir, '.SRCINFO'), 'utf8')).toBe(expected);
+    });
+
     test('syncs missing stored version and skips build when the repo artifact already exists', async () => {
         const baseDir = await makeBaseDir();
         const store = new VersionStore(baseDir);

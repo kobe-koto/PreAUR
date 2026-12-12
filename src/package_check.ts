@@ -7,7 +7,7 @@ import type { EnvPairs } from './env.ts';
 import type { CheckerResult } from './checker.ts';
 import { applyVersionTemplate, fetchLatestVersion } from './checker.ts';
 import { preparePackageDiff, resolveHeadCommit, resolvePackageGitUrl, type GitCloneResult } from './git.ts';
-import { isStaticVersionPkgbuild, parsePkgBuild, readPkgBuildSources, updateDynamicPkgver, updatePkgBuild, withPkgbase, type PkgBuildData, type PkgBuildParser } from './pkgbuild.ts';
+import { generateSrcInfo, isStaticVersionPkgbuild, parsePkgBuild, readPkgBuildSources, updateDynamicPkgver, updatePkgBuild, withPkgbase, type PkgBuildData, type PkgBuildParser } from './pkgbuild.ts';
 import { VersionStore, sameVersionMarker, type VersionMarker } from './version_store.ts';
 import { hasBuiltPackage } from './repo.ts';
 import { ensurePackageCheckWorkDirs, getPackageWorkDirs, packageWorkEnvPairs, type PackageWorkDirs } from './workdirs.ts';
@@ -17,6 +17,7 @@ import { resolveDevtoolsBuildTarget } from './chroot_pacman.ts';
 import { saveVersionStoreUpdate, type ProjectGitManager } from './project_git.ts';
 import type { WebhookNotifier } from './webhook.ts';
 import {
+    generateSrcInfoInSandbox,
     parsePkgBuildInSandbox,
     readPkgBuildSourcesInSandbox,
     resolvePkgbuildSandboxOptions,
@@ -38,6 +39,8 @@ export interface PackageBuildPlan {
     env: EnvPairs;
     /** Source entries of the PKGBUILD as it is now, read the same way (host or sandbox) as the version. */
     listSources: () => Promise<string[]>;
+    /** Generate and write .SRCINFO from the current PKGBUILD before committing. */
+    writeSrcInfo: () => Promise<void>;
 }
 
 export interface PackageVersionCheckResult {
@@ -52,6 +55,7 @@ export interface PackageVersionCheckDeps {
     updateDynamicPkgver?: typeof updateDynamicPkgver;
     updatePkgBuild?: typeof updatePkgBuild;
     readPkgBuildSources?: typeof readPkgBuildSources;
+    generateSrcInfo?: typeof generateSrcInfo;
     hasBuiltPackage?: typeof hasBuiltPackage;
     resolveHeadCommit?: typeof resolveHeadCommit;
 }
@@ -285,6 +289,10 @@ async function processPackageVersionCheck(
         ?? (sandbox
             ? ((pkgbuildPath: string, env?: EnvPairs) => readPkgBuildSourcesInSandbox(pkgbuildPath, env, sandbox, workDirs))
             : readPkgBuildSources);
+    const generate = deps.generateSrcInfo
+        ?? (sandbox
+            ? ((pkgbuildPath: string, env?: EnvPairs) => generateSrcInfoInSandbox(pkgbuildPath, env, sandbox, workDirs))
+            : generateSrcInfo);
 
     const dynamicPkgverRan = await updateDynamic(pkgbuildPath, env);
 
@@ -392,6 +400,10 @@ async function processPackageVersionCheck(
         workDirs,
         env,
         listSources: () => readSources(pkgbuildPath, env),
+        writeSrcInfo: async () => {
+            const srcinfo = await generate(pkgbuildPath, env);
+            await fs.writeFile(path.join(pkgDir, '.SRCINFO'), srcinfo, 'utf8');
+        },
     };
 }
 

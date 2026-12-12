@@ -295,11 +295,17 @@ export function withPkgbase(version: PacmanVersion, pkgbase: string | undefined)
     return pkgbase ? { ...version, pkgbase } : version;
 }
 
-async function parsePkgBuildMakepkg(pkgbuildPath: string, env?: EnvPairs): Promise<PkgBuildData> {
+/** Generate complete .SRCINFO content from the current PKGBUILD. */
+export async function generateSrcInfo(pkgbuildPath: string, env?: EnvPairs): Promise<string> {
     const pkgbuildDir = path.dirname(pkgbuildPath);
     const { stdout } = await execAsync(shellEnvCommand('makepkg --printsrcinfo', env), {
         cwd: pkgbuildDir,
     });
+    return stdout;
+}
+
+async function parsePkgBuildMakepkg(pkgbuildPath: string, env?: EnvPairs): Promise<PkgBuildData> {
+    const stdout = await generateSrcInfo(pkgbuildPath, env);
 
     const fields: Record<string, string> = {};
     for (const line of stdout.split('\n')) {

@@ -345,6 +345,7 @@ program
                                     });
 
                                     try {
+                                        await plan.writeSrcInfo();
                                         await commitAndPush(git, pkg.pkgname, finalData.pkgver, true);
                                         // The pushed commit is what the next run checks out.
                                         if (versionMarker) {

@@ -137,14 +137,7 @@ export async function parsePkgBuildInSandbox(
     workDirs: PackageWorkDirs
 ): Promise<PkgBuildData> {
     if (parser === 'makepkg') {
-        const stdout = await runSandboxCommand({
-            pkgbuildPath,
-            env,
-            sandbox,
-            workDirs,
-            command: 'makepkg --printsrcinfo',
-            captureStdout: true,
-        });
+        const stdout = await generateSrcInfoInSandbox(pkgbuildPath, env, sandbox, workDirs);
 
         return parseSrcInfoVersion(stdout);
     }
@@ -160,6 +153,23 @@ export async function parsePkgBuildInSandbox(
         captureStdout: true,
     });
     return parseSandboxVersionOutput(stdout);
+}
+
+/** Generate complete .SRCINFO content using the package's metadata sandbox. */
+export async function generateSrcInfoInSandbox(
+    pkgbuildPath: string,
+    env: EnvPairs | undefined,
+    sandbox: ResolvedPkgbuildSandboxOptions,
+    workDirs: PackageWorkDirs
+): Promise<string> {
+    return runSandboxCommand({
+        pkgbuildPath,
+        env,
+        sandbox,
+        workDirs,
+        command: 'makepkg --printsrcinfo',
+        captureStdout: true,
+    });
 }
 
 /** Source entries of the PKGBUILD (see PKGBUILD_SOURCES_SCRIPT), read in the sandbox. */
