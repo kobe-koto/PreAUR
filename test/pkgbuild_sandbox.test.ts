@@ -140,12 +140,26 @@ describe('buildPkgbuildSandboxCommand', () => {
         expect(plan.args).toContain('--private-network');
         expect(plan.args).toContain('--setenv=SRCDEST=/mnt/preaur-srcdest');
         expect(plan.args).toContain('--setenv=PKGDEST=/mnt/preaur-pkgdest');
+        expect(plan.args).not.toContain('--console=pipe');
         expect(plan.args).not.toContain('--user=preaur');
         expect(plan.args.at(-1)).toContain('runuser -u');
         expect(plan.args.at(-1)).toContain("'SRCDEST=/mnt/preaur-srcdest'");
         expect(plan.args.at(-1)).not.toContain('pacman');
         expect(plan.env.some(([key]) => key === 'GITHUB_TOKEN')).toBe(false);
         expect(await fs.stat(srcdest).then(stat => stat.isDirectory())).toBe(true);
+    });
+
+    test('captures metadata output through pipes instead of a pseudo-terminal', async () => {
+        const root = await makeDir('preaur-sandbox-');
+        const plan = await buildPkgbuildSandboxCommand({
+            pkgbuildPath: path.join(root, 'pkg', 'PKGBUILD'),
+            sandbox: sandboxOptions({ root }),
+            workDirs: {} as PackageWorkDirs,
+            command: 'makepkg --printsrcinfo',
+            captureStdout: true,
+        });
+
+        expect(plan.args).toContain('--console=pipe');
     });
 
     test('does not create or bind LOGDEST for metadata commands', async () => {

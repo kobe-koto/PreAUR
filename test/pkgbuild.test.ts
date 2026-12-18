@@ -362,9 +362,21 @@ describe('PKGBUILD sources', () => {
         ]);
     });
 
+    test('accepts CRLF output from a sandbox pseudo-terminal', () => {
+        const stdout = `login noise\n${SRCINFO}\n__PREAUR_SOURCE_ARRAYS__\nhttps://example.com/demo-riscv64.deb\n`;
+        expect(parsePkgBuildSourcesOutput(stdout.replace(/\n/g, '\r\n'))).toEqual([
+            'demo-1.0.0.tar.gz::https://example.com/archive/v1.0.0.tar.gz',
+            'fix.patch',
+            'https://example.com/demo-x86_64.deb',
+            'https://example.com/demo-aarch64.deb',
+            'https://example.com/demo-riscv64.deb',
+        ]);
+    });
+
     test('refuses output without the marker or printsrcinfo output', () => {
         expect(() => parsePkgBuildSourcesOutput(SRCINFO)).toThrow('missing marker');
         expect(() => parsePkgBuildSourcesOutput('\n__PREAUR_SOURCE_ARRAYS__\na.tar.gz\n')).toThrow('no pkgbase section');
+        expect(() => parsePkgBuildSourcesOutput(SRCINFO.replace(/\n/g, '\r\n'))).toThrow('missing marker');
     });
 
     const FILENAME_CASES: Array<[string, string]> = [

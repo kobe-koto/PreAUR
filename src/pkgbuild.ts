@@ -120,6 +120,7 @@ export const PKGBUILD_SOURCES_SCRIPT = [
 
 /** Source entries from PKGBUILD_SOURCES_SCRIPT output, without duplicates. */
 export function parsePkgBuildSourcesOutput(stdout: string): string[] {
+    stdout = stdout.replace(/\r\n/g, '\n');
     const marker = stdout.lastIndexOf(`\n${SOURCES_ARRAYS_MARKER}\n`);
     if (marker === -1) {
         throw new Error('Could not parse PKGBUILD sources: missing marker');

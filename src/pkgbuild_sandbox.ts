@@ -397,6 +397,7 @@ export async function buildPkgbuildSandboxCommand(options: SandboxRunOptions): P
     const envPairs = sandboxEnvPairs(env);
     const nspawnArgs = [
         '--quiet',
+        ...(options.captureStdout ? ['--console=pipe'] : []),
         // Concurrent commands share one root; skip machined registration and
         // use a unique machine name so they do not collide on the name derived
         // from the directory.
