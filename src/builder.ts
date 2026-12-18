@@ -6,6 +6,7 @@ import type { PreaurChrootPacmanConfig, PreaurResources } from './config.ts';
 import { envAssignments, filterEnvPairs, mergeEnvPairs, type EnvPair, type EnvPairs } from './env.ts';
 import { hasChrootPacmanConfig, writeChrootPacmanConfig } from './chroot_pacman.ts';
 import { TOOLCHAIN_DROPIN_CHROOT_PATH } from './toolchain.ts';
+import { cleanupBuildChroot } from './chroot_cleanup.ts';
 
 const DEVTOOLS_IGNORED_ENV_KEYS = new Set([
     'BUILDDIR',
@@ -136,7 +137,10 @@ export function buildProcessEnvPairs(
     return mergeEnvPairs(filteredExtraEnv, generatedEnv);
 }
 
-export async function buildPackage(opts: BuildOptions): Promise<void> {
+export async function buildPackage(
+    opts: BuildOptions,
+    deps: { cleanupBuildChroot?: typeof cleanupBuildChroot } = {}
+): Promise<void> {
     const {
         pkgDir,
         builder = 'extra-x86_64-build',
@@ -168,36 +172,46 @@ export async function buildPackage(opts: BuildOptions): Promise<void> {
     const buildPlan = buildCommandPlan(builder, { dummyPkgs, chrootWorker, chrootPacmanConfig, toolchainDropIn });
     const { cmd, args, isDevtoolsBuild } = buildPlan;
 
-    return new Promise((resolve, reject) => {
-        const envPairs = buildProcessEnvPairs(extraEnv, {
-            nproc,
-            packager,
-            devtoolsBuild: isDevtoolsBuild,
-        });
+    try {
+        await new Promise<void>((resolve, reject) => {
+            const envPairs = buildProcessEnvPairs(extraEnv, {
+                nproc,
+                packager,
+                devtoolsBuild: isDevtoolsBuild,
+            });
 
-        const buildProcess = spawn('env', [...envAssignments(envPairs), cmd, ...args], {
-            cwd: pkgDir,
-            stdio: logStream ? ['ignore', 'pipe', 'pipe'] : 'inherit',
-        });
+            const buildProcess = spawn('env', [...envAssignments(envPairs), cmd, ...args], {
+                cwd: pkgDir,
+                stdio: logStream ? ['ignore', 'pipe', 'pipe'] : 'inherit',
+            });
 
-        if (logStream && buildProcess.stdout && buildProcess.stderr) {
-            buildProcess.stdout.pipe(logStream, { end: false });
-            buildProcess.stderr.pipe(logStream, { end: false });
-        }
-
-        buildProcess.on('close', (code: number | null) => {
-            if (code === 0) {
-                console.log(`[Builder] Build finished successfully for ${path.basename(pkgDir)}`);
-                resolve();
-            } else {
-                console.error(`[Builder] Build failed for ${path.basename(pkgDir)} with code ${code}`);
-                reject(new Error(`Build failed with exit code ${code}`));
+            if (logStream && buildProcess.stdout && buildProcess.stderr) {
+                buildProcess.stdout.pipe(logStream, { end: false });
+                buildProcess.stderr.pipe(logStream, { end: false });
             }
-        });
 
-        buildProcess.on('error', (err: Error) => {
-            console.error(`[Builder] Failed to start builder process: ${err.message}`);
-            reject(err);
+            buildProcess.on('close', (code: number | null) => {
+                if (code === 0) {
+                    console.log(`[Builder] Build finished successfully for ${path.basename(pkgDir)}`);
+                    resolve();
+                } else {
+                    console.error(`[Builder] Build failed for ${path.basename(pkgDir)} with code ${code}`);
+                    reject(new Error(`Build failed with exit code ${code}`));
+                }
+            });
+
+            buildProcess.on('error', (err: Error) => {
+                console.error(`[Builder] Failed to start builder process: ${err.message}`);
+                reject(err);
+            });
         });
-    });
+    } finally {
+        if (chrootWorker && isDevtoolsBuild) {
+            try {
+                await (deps.cleanupBuildChroot ?? cleanupBuildChroot)(builder, chrootWorker, pkgDir);
+            } catch (error: any) {
+                console.warn(`[Builder] Could not remove chroot copy ${chrootWorker}: ${error.message}`);
+            }
+        }
+    }
 }

@@ -1,8 +1,78 @@
-import { describe, expect, test } from 'bun:test';
+import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 
-import { buildCommandPlan, buildProcessEnvPairs } from '../src/builder.ts';
+import { buildCommandPlan, buildPackage, buildProcessEnvPairs } from '../src/builder.ts';
 import { envAssignments, envPairsToRecord } from '../src/env.ts';
 import { ChrootPool, chrootWorkerNames } from '../src/chroot_pool.ts';
+
+const tmpDirs: string[] = [];
+
+async function makeBuilder(exitCode: number, name = 'extra-x86_64-build'): Promise<string> {
+    const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'preaur-builder-'));
+    tmpDirs.push(directory);
+    const executable = path.join(directory, name);
+    await fs.writeFile(executable, `#!/bin/sh\nexit ${exitCode}\n`, { mode: 0o755 });
+    return executable;
+}
+
+afterEach(async () => {
+    while (tmpDirs.length) {
+        await fs.rm(tmpDirs.pop()!, { recursive: true, force: true });
+    }
+});
+
+describe('buildPackage cleanup', () => {
+    for (const exitCode of [0, 7]) {
+        test(`awaits chroot cleanup after the builder exits with ${exitCode}`, async () => {
+            const builder = await makeBuilder(exitCode);
+            const pkgDir = path.dirname(builder);
+            const calls: string[][] = [];
+            const build = buildPackage({ builder, pkgDir, chrootWorker: 'preaur-preaur-worker-1' }, {
+                cleanupBuildChroot: async (command, worker, cwd) => {
+                    await Promise.resolve();
+                    calls.push([command, worker, cwd!]);
+                },
+            });
+            if (exitCode === 0) {
+                await build;
+            } else {
+                await expect(build).rejects.toThrow('Build failed with exit code 7');
+            }
+            expect(calls).toEqual([[builder, 'preaur-preaur-worker-1', pkgDir]]);
+        });
+    }
+
+    for (const exitCode of [0, 7]) {
+        test(`does not replace build result ${exitCode} when cleanup fails`, async () => {
+            const builder = await makeBuilder(exitCode);
+            const warning = spyOn(console, 'warn').mockImplementation(() => {});
+            try {
+                const build = buildPackage({ builder, pkgDir: path.dirname(builder), chrootWorker: 'preaur-preaur-worker-1' }, {
+                    cleanupBuildChroot: async () => { throw new Error('cleanup denied'); },
+                });
+                if (exitCode === 0) {
+                    await build;
+                } else {
+                    await expect(build).rejects.toThrow('Build failed with exit code 7');
+                }
+                expect(warning).toHaveBeenCalledWith(expect.stringContaining('cleanup denied'));
+            } finally {
+                warning.mockRestore();
+            }
+        });
+    }
+
+    test('does not clean chroots for non-devtools builds', async () => {
+        const builder = await makeBuilder(0, 'makepkg');
+        let cleaned = false;
+        await buildPackage({ builder, pkgDir: path.dirname(builder), chrootWorker: 'preaur-preaur-worker-1' }, {
+            cleanupBuildChroot: async () => { cleaned = true; },
+        });
+        expect(cleaned).toBe(false);
+    });
+});
 
 describe('buildCommandPlan', () => {
     test('passes devtools options to makechrootpkg without unsupported makepkg config flags', () => {
@@ -143,5 +213,13 @@ describe('chroot worker names', () => {
     test('ChrootPool hands out the instance names', async () => {
         const pool = new ChrootPool(1, 'extra');
         expect(await pool.acquire()).toMatch(/-preaur-extra-worker-1$/);
+    });
+
+    test('makes a worker available to the next build after release', async () => {
+        const pool = new ChrootPool(1, 'extra');
+        const worker = await pool.acquire();
+        const next = pool.acquire();
+        pool.release(worker);
+        expect(await next).toBe(worker);
     });
 });

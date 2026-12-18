@@ -290,16 +290,16 @@ program
                                     : undefined;
 
                                 const buildStartTime = Date.now();
-                                await webhook?.notify('BUILD_START', {
-                                    pkgname: pkg.pkgname,
-                                    version: formatPacmanVersion(finalData),
-                                    pkgver: finalData.pkgver,
-                                    pkgrel: String(finalData.pkgrel),
-                                    epoch: finalData.epoch ? String(finalData.epoch) : undefined,
-                                    maintainer: maintainer?.name,
-                                });
-
                                 try {
+                                    await webhook?.notify('BUILD_START', {
+                                        pkgname: pkg.pkgname,
+                                        version: formatPacmanVersion(finalData),
+                                        pkgver: finalData.pkgver,
+                                        pkgrel: String(finalData.pkgrel),
+                                        epoch: finalData.epoch ? String(finalData.epoch) : undefined,
+                                        maintainer: maintainer?.name,
+                                    });
+
                                     await buildPackage({
                                         pkgDir,
                                         builder: builderType,

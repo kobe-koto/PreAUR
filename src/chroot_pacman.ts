@@ -24,8 +24,8 @@ export function resolveDevtoolsBuildTarget(builderCmd: string): { repo: string; 
     if (!cmd.endsWith('-build')) return undefined;
 
     const tag = cmd.slice(0, -'-build'.length);
-    if (tag === 'multilib') {
-        return { repo: 'multilib', arch: 'x86_64' };
+    if (tag === 'multilib' || tag.startsWith('multilib-')) {
+        return { repo: tag, arch: 'x86_64' };
     }
 
     const archSeparator = tag.lastIndexOf('-');

@@ -193,6 +193,10 @@ mold 和 LLD 都接受 GNU ld 的命令行，但都不是完全的替代品：mo
 
 当 `resources.parallel` 设为 N 时，PreAUR 会给每个并发的 devtools 构建分配独立的 chroot 副本（`<user>-preaur-worker-1` … `-N`，位于 `/var/lib/archbuild/<repo>-<arch>/root` 旁边；设置了 `PREAUR_INSTANCE` 时为 `<user>-preaur-<instance>-worker-N`，`preaur@.service` 会设置它，因此不同实例不会共用副本）。devtools 的 `archbuild` 总是给 `makechrootpkg` 传 `-c`，所以**每次构建都会把 worker 副本从干净的 root 重置一遍**。这会产生多少 I/O，取决于 `/var/lib/archbuild` 所在的文件系统：
 
+**构建进程退出后，无论成功还是失败，PreAUR 都会尝试删除本次分配的 worker 副本，然后才归还并发槽位。** 这会回收构建目录、解压后的源文件和额外安装的依赖；已导出的包、下载缓存、日志和干净的 `root` 不受影响。删除前会非阻塞地获取 devtools 的 worker 排他锁，拒绝符号链接路径和仍有挂载的目录；Btrfs 子卷通过 `btrfs subvolume delete --recursive` 删除，普通目录通过 `rm --one-file-system` 删除。锁文件会保留，避免其他进程锁住旧 inode。清理失败只会记录警告，不改变构建结果；正被其他构建使用的副本会跳过。需要安装下文新增的 sudo 规则，自定义 `-r` 目录也需要相应调整规则。使用无法安全解析副本路径的自定义构建器参数时会警告并跳过清理。
+
+强制终止 PreAUR（例如 `SIGKILL`）、机器崩溃以及旧版本或更高并发数留下的闲置副本不会在本次构建结束时被扫描删除，需要在确认没有构建进程和挂载后手动清理。
+
 | 文件系统 | `makechrootpkg` 如何重置副本 | 每次构建的开销 |
 |---|---|---|
 | btrfs，且 `root` 是 subvolume | `btrfs subvolume snapshot` | 几乎为零（CoW，只动 metadata） |
@@ -267,6 +271,8 @@ sudo systemd-tmpfiles --create packaging/preaur.tmpfiles
 Defaults:%preaur-build env_keep += "SOURCE_DATE_EPOCH SRCDEST SRCPKGDEST PKGDEST LOGDEST NPROC MAKEFLAGS PACKAGER GNUPGHOME BUILDTOOL"
 %preaur-build ALL=(ALL) NOPASSWD: /usr/bin/extra-x86_64-build, /usr/bin/multilib-build, /usr/bin/pkgctl
 %preaur-build ALL=(ALL) NOPASSWD: /usr/bin/systemd-nspawn, /usr/bin/mkarchroot
+%preaur-build ALL=(root) NOPASSWD: /usr/bin/rm ^--recursive --force --one-file-system -- /var/lib/archbuild/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+-worker-[1-9][0-9]*$
+%preaur-build ALL=(root) NOPASSWD: /usr/bin/btrfs ^subvolume delete --recursive -- /var/lib/archbuild/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+-worker-[1-9][0-9]*$
 ```
 
 ### 准备项目目录

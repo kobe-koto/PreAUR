@@ -24,6 +24,8 @@ describe('resolveDevtoolsBuildTarget', () => {
     test('resolves common devtools build wrapper names', () => {
         expect(resolveDevtoolsBuildTarget('extra-x86_64-build')).toEqual({ repo: 'extra', arch: 'x86_64' });
         expect(resolveDevtoolsBuildTarget('/usr/bin/multilib-build')).toEqual({ repo: 'multilib', arch: 'x86_64' });
+        expect(resolveDevtoolsBuildTarget('multilib-testing-build')).toEqual({ repo: 'multilib-testing', arch: 'x86_64' });
+        expect(resolveDevtoolsBuildTarget('multilib-staging-build')).toEqual({ repo: 'multilib-staging', arch: 'x86_64' });
         expect(resolveDevtoolsBuildTarget('core-testing-x86_64_v3-build')).toEqual({ repo: 'core-testing', arch: 'x86_64_v3' });
     });
 });

@@ -193,6 +193,10 @@ Limitations:
 
 With `resources.parallel` set to N, PreAUR gives each concurrent devtools build its own chroot copy (`<user>-preaur-worker-1` … `-N` next to `/var/lib/archbuild/<repo>-<arch>/root`; `<user>-preaur-<instance>-worker-N` when `PREAUR_INSTANCE` is set, as `preaur@.service` does, so instances never share a copy). devtools `archbuild` always passes `-c` to `makechrootpkg`, so **every build resets its worker copy from the clean root**. How much I/O that costs depends on the filesystem under `/var/lib/archbuild`:
 
+**After the build process exits, whether it succeeds or fails, PreAUR attempts to delete its allocated worker copy before releasing the concurrency slot.** This reclaims build trees, extracted sources and installed dependencies; exported packages, downloads, logs and the pristine `root` are preserved. Cleanup takes the devtools worker lock exclusively without waiting, refuses symlinked paths and mounted directories, and uses `btrfs subvolume delete --recursive` for subvolumes or `rm --one-file-system` for ordinary directories. Lock files are retained so other processes cannot lock a stale inode. Cleanup failures only warn and do not change the build result; copies in use by another build are skipped. Install the additional sudo rules below; custom `-r` directories need matching rules. Custom builder arguments whose copy path cannot be safely determined cause cleanup to warn and skip.
+
+Forced termination (such as `SIGKILL`), crashes, and idle copies left by older versions or higher parallelism can still leave remnants. These are not scanned after each build; remove them manually only after checking for active builds and mounts.
+
 | Filesystem | How `makechrootpkg` resets the copy | Cost per build |
 |---|---|---|
 | btrfs, with `root` a subvolume | `btrfs subvolume snapshot` | Near zero (CoW, metadata only) |
@@ -267,6 +271,8 @@ The rules are not installed automatically, because they give every member of `pr
 Defaults:%preaur-build env_keep += "SOURCE_DATE_EPOCH SRCDEST SRCPKGDEST PKGDEST LOGDEST NPROC MAKEFLAGS PACKAGER GNUPGHOME BUILDTOOL"
 %preaur-build ALL=(ALL) NOPASSWD: /usr/bin/extra-x86_64-build, /usr/bin/multilib-build, /usr/bin/pkgctl
 %preaur-build ALL=(ALL) NOPASSWD: /usr/bin/systemd-nspawn, /usr/bin/mkarchroot
+%preaur-build ALL=(root) NOPASSWD: /usr/bin/rm ^--recursive --force --one-file-system -- /var/lib/archbuild/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+-worker-[1-9][0-9]*$
+%preaur-build ALL=(root) NOPASSWD: /usr/bin/btrfs ^subvolume delete --recursive -- /var/lib/archbuild/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+-worker-[1-9][0-9]*$
 ```
 
 ### Set Up the Project Directory
